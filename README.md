@@ -8,7 +8,7 @@
 
 > **Official Repository for the B.Tech Capstone Thesis**  
 > **Institution:** Indian Institute of Information Technology Sri City (IIIT Sri City)  
-> **Authors:** Dompaka Revanth Kumar ([@Rosenblatt005](https://github.com/Rosenblatt005)) & K Prudhvi Sai Ram  
+> **Authors:** Dompaka Revanth Kumar & K Prudhvi Sai Ram  
 
 ---
 
