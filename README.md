@@ -3,7 +3,8 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![PyTorch 2.0+](https://img.shields.io/badge/PyTorch-2.0%2B-orange.svg)](https://pytorch.org/)
 [![Hugging Face Spaces](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Spaces-yellow)](https://huggingface.co/spaces/rosenblatt005/deepfake-detection)
-[![Kaggle Checkpoints](https://img.shields.io/badge/Kaggle-Weights%20%26%20Dataset-20BEFF.svg)](https://www.kaggle.com/datasets/reva2005/defax-spatial-checkpoints)
+[![Kaggle Final Fusion Model](https://img.shields.io/badge/Kaggle%20Model-Test%207%20(Fusion)-20BEFF.svg)](https://www.kaggle.com/models/revi2005/test7/)
+[![Kaggle Frequency Model](https://img.shields.io/badge/Kaggle%20Model-Multi%20(Frequency)-20BEFF.svg)](https://www.kaggle.com/models/revi2005/multi)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 > **Official Repository for the B.Tech Capstone Thesis**  
@@ -111,17 +112,33 @@ Accuracy (%)
 
 ### Mathematical Formulation
 
-1. **Shannon Entropy Formulation:**
-   $$\hat{p}_S = \text{Softmax}(I_S), \quad \hat{p}_F = \text{Softmax}(I_F)$$
-   $$H(p) = - \sum_{c \in \{0, 1\}} p(c) \log \left( p(c) + \epsilon \right)$$
+#### 1. Shannon Predictive Entropy
+Given spatial logits $I_S \in \mathbb{R}^2$ and frequency logits $I_F \in \mathbb{R}^2$:
+```math
+\hat{p}_S = \text{Softmax}(I_S), \quad \hat{p}_F = \text{Softmax}(I_F)
+```
+```math
+H(p) = -\sum_{c \in \{0, 1\}} p(c) \log \left( p(c) + \epsilon \right)
+```
 
-2. **Dynamic Weight Generation:**
-   $$\alpha(X) = \sigma \left( \mathbf{W}_2 \cdot \text{ReLU}\left( \mathbf{W}_1 [H(\hat{p}_S); H(\hat{p}_F)] + \mathbf{b}_1 \right) + b_2 \right)$$
-   Where $\sigma(\cdot)$ denotes the standard sigmoid activation function, constraining $\alpha(X) \in (0, 1)$.
+#### 2. Dynamic Uncertainty Gate ($\alpha$)
+The scalar gating parameter $\alpha(X) \in (0, 1)$ dynamically balances confidence between streams:
+```math
+\alpha(X) = \sigma \left( \mathbf{W}_2 \cdot \text{ReLU}\left( \mathbf{W}_1 [H(\hat{p}_S) \,\|\, H(\hat{p}_F)] + \mathbf{b}_1 \right) + b_2 \right)
+```
+where $[ \cdot \,\|\, \cdot ]$ represents vector concatenation, $\mathbf{W}_1 \in \mathbb{R}^{64 \times 2}$, $\mathbf{W}_2 \in \mathbb{R}^{1 \times 64}$, and $\sigma(\cdot)$ is the Sigmoid activation function.
 
-3. **Gated Cross-Attention Formulation:**
-   $$\mathbf{A} = \text{Softmax}\left( \frac{\mathbf{Q} \mathbf{K}^T}{\sqrt{d_k}} \right) \mathbf{V}, \quad \text{where } \mathbf{Q} = \mathbf{F}_S \mathbf{W}_Q, \; \mathbf{K} = \mathbf{F}_F \mathbf{W}_K, \; \mathbf{V} = \mathbf{F}_F \mathbf{W}_V$$
-   $$\mathbf{F}_{\text{fused}} = \text{LayerNorm}\left( \mathbf{F}_S + \alpha(X) \cdot \mathbf{A} \right)$$
+#### 3. Entropy-Gated Cross-Attention
+Spatial tokens $\mathbf{F}_S \in \mathbb{R}^{49 \times 1024}$ query invariant frequency tokens $\mathbf{F}_F \in \mathbb{R}^{49 \times 1024}$:
+```math
+\mathbf{Q} = \mathbf{F}_S \mathbf{W}_Q, \quad \mathbf{K} = \mathbf{F}_F \mathbf{W}_K, \quad \mathbf{V} = \mathbf{F}_F \mathbf{W}_V
+```
+```math
+\text{Attn}(\mathbf{Q}, \mathbf{K}, \mathbf{V}) = \text{Softmax}\left( \frac{\mathbf{Q} \mathbf{K}^T}{\sqrt{d_k}} \right) \mathbf{V}
+```
+```math
+\mathbf{F}_{\text{fused}} = \text{LayerNorm}\left( \mathbf{F}_S + \alpha(X) \cdot \text{Attn}(\mathbf{Q}, \mathbf{K}, \mathbf{V}) \right)
+```
 
 ---
 
@@ -205,48 +222,28 @@ pip install torch torchvision torchaudio --index-url https://download.pytorch.or
 pip install PyWavelets opencv-python Pillow numpy scikit-learn
 ```
 
-### 2. Download Pretrained Checkpoints
-Download model weights directly from the [Kaggle Dataset](https://www.kaggle.com/datasets/reva2005/defax-spatial-checkpoints) or load them via Hugging Face Hub:
+### 2. Pretrained Model Weights & Checkpoints
 
-```python
-import torch
-import torch.nn as nn
-import pywt
+Pretrained weights are publicly hosted on Kaggle Models and Hugging Face:
 
-# Example: Initializing the Entropy-Gated Cross-Attention Module
-class EntropyGatedFusion(nn.Module):
-    def __init__(self, embed_dim=1024, num_heads=8):
-        super().__init__()
-        self.cross_attn = nn.MultiheadAttention(embed_dim, num_heads, batch_first=True)
-        self.norm = nn.LayerNorm(embed_dim)
-        self.gate_mlp = nn.Sequential(
-            nn.Linear(2, 64),
-            nn.ReLU(),
-            nn.Linear(64, 1),
-            nn.Sigmoid()
-        )
-        
-    def forward(self, F_S, F_F, H_S, H_F):
-        # Compute dynamic alpha from Shannon entropies
-        H = torch.cat([H_S, H_F], dim=-1)
-        alpha = self.gate_mlp(H).unsqueeze(1) # [B, 1, 1]
-        
-        # Cross-attention: Query=Spatial, Key/Value=Frequency
-        attn_out, _ = self.cross_attn(query=F_S, key=F_F, value=F_F)
-        
-        # Gated dynamic residual addition
-        F_fused = self.norm(F_S + alpha * attn_out)
-        return F_fused, alpha
-```
+| Stream / Architecture | Kaggle Hub Model | Checkpoint File | Description |
+|:---|:---|:---|:---|
+| **Entropy-Gated Fusion (Final)** | [`revi2005/test7`](https://www.kaggle.com/models/revi2005/test7/) | `entropy_cross_attention_best.pth` | Full Entropy-Gated Cross-Attention model (4.46M params) |
+| **Frequency Stream (Multi-DWT)** | [`revi2005/multi`](https://www.kaggle.com/models/revi2005/multi) | `frequency_dwt_frozen.pth` | Multi-Level Haar DWT frequency stream weights |
+| **Spatial Stream & Datasets** | [`reva2005/defax-spatial-checkpoints`](https://www.kaggle.com/datasets/reva2005/defax-spatial-checkpoints) | `spatial_defax_frozen.pth` | DeFaX ViT spatial baseline weights & feature vectors |
+
+You can pull the models directly via the `kagglehub` Python API
+
+
 
 ---
 
 ##  Authors & Division of Contributions
 
-| Investigator | Roll Number | Key Core Contributions |
-|:---|:---:|:---|
-| **Dompaka Revanth Kumar** | S20230010073 | **Spatial & Fusion Architecture Lead:**<br>• DeFaX spatial backbone adaptation and freezing.<br>• 140k dataset synthesis, curation, and standardization.<br>• Conception and implementation of **Entropy Gating ($\alpha$-Gate)**.<br>• Asymmetric Face Cropping algorithm development.<br>• Hugging Face Spaces deployment & Kaggle asset releases. |
-| **K Prudhvi Sai Ram** | S20230010129 | **Frequency & Forensic Diagnostics Lead:**<br>• Haar DWT Multi-Level Frequency Stream design.<br>• Execution of 5 frequency decomposition experiments & 4 ablation studies.<br>• Systematic JPEG Compression Crossover study ($Q=100 \to Q=30$).<br>• 49-Patch Dense Tampering Grid evaluation (IoU / Dice).<br>• Specular glare and latent watermark forensic error analysis. |
+| Investigator | Key Core Contributions |
+|:---|:---|
+| **Dompaka Revanth Kumar** | **Spatial & Fusion Architecture Lead:**<br>• DeFaX spatial backbone adaptation and freezing.<br>• 140k dataset synthesis, curation, and standardization.<br>• Conception and implementation of **Entropy Gating ($\alpha$-Gate)**.<br>• Asymmetric Face Cropping algorithm development.<br>• Hugging Face Spaces deployment & Kaggle asset releases. |
+| **K Prudhvi Sai Ram** | **Frequency & Forensic Diagnostics Lead:**<br>• Haar DWT Multi-Level Frequency Stream design.<br>• Execution of 5 frequency decomposition experiments & 4 ablation studies.<br>• Systematic JPEG Compression Crossover study ($Q=100 \to Q=30$).<br>• 49-Patch Dense Tampering Grid evaluation (IoU / Dice).<br>• Specular glare and latent watermark forensic error analysis. |
 
 ---
 
